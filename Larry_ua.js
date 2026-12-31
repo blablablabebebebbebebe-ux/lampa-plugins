@@ -556,7 +556,6 @@
                 { title: Lampa.Lang.translate('lcu_shop_admin_grant_ice_cream'), value: 'ice_cream' }
             ],
             onSelect: function (currency) {
-                Lampa.Select.close();
                 if (!currency || !currency.value || !isShopAdmin()) return;
                 var currencyName = currency.value;
                 var amounts = currencyName === 'candies' ? [10, 50, 100, 500, 1000, 10000] : [1, 5, 10, 50];
@@ -567,7 +566,6 @@
                         return { title: String(amount), value: amount };
                     }),
                     onSelect: function (choice) {
-                        Lampa.Select.close();
                         if (!choice || choice.value === undefined) return;
                         grantAdminCurrency(currencyName, choice.value);
                         setTimeout(openCandyShop, 500);
@@ -586,7 +584,6 @@
             title: title,
             items: shopMenuItems(),
             onSelect: function (selected) {
-                Lampa.Select.close();
                 if (!selected || !selected.value) return;
                 var value = selected.value;
                 if (value === 'gift') {
@@ -625,34 +622,16 @@
         });
     }
 
-    function placeShopMenuButton() {
-        if (!shopMenuButton || !document.querySelector) return;
-        var button = shopMenuButton[0] ||
-            (shopMenuButton.get && shopMenuButton.get(0)) || shopMenuButton;
-        var search = document.querySelector('.menu__item[data-action="search"]');
-        if (button && search && search.parentNode &&
-            (button.parentNode !== search.parentNode || button.nextSibling !== search)) {
-            search.parentNode.insertBefore(button, search);
-        }
-    }
-
     function registerShopMenu() {
-        if (!window.Lampa || !Lampa.Menu || typeof Lampa.Menu.addButton !== 'function') return;
+        if (!window.Lampa || !Lampa.Head || typeof Lampa.Head.addIcon !== 'function') return;
         if (!shopMenuButton) {
             var icon = '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M4 7h16l-1.5 14h-13L4 7Zm4-3a4 4 0 0 1 8 0v2h-2V4a2 2 0 0 0-4 0v2H8V4Z"/></svg>';
-            shopMenuButton = Lampa.Menu.addButton(icon, Lampa.Lang.translate('lcu_shop'), openCandyShop);
+            shopMenuButton = Lampa.Head.addIcon(icon, openCandyShop);
             if (shopMenuButton && shopMenuButton.attr) {
-                shopMenuButton.attr('data-action', 'lcu_candy_shop');
+                shopMenuButton.attr('title', Lampa.Lang.translate('lcu_shop'));
+                shopMenuButton.attr('aria-label', Lampa.Lang.translate('lcu_shop'));
+                shopMenuButton.addClass('lcu-shop-header-action');
             }
-        }
-        placeShopMenuButton();
-        if (!window.lcu_shop_menu_listener && Lampa.Listener && Lampa.Listener.follow) {
-            window.lcu_shop_menu_listener = true;
-            Lampa.Listener.follow('menu', function (event) {
-                if (event.type === 'start' || event.type === 'end') {
-                    setTimeout(placeShopMenuButton, 100);
-                }
-            });
         }
     }
 
