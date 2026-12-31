@@ -626,11 +626,14 @@
     }
 
     function placeShopMenuButton() {
-        if (!shopMenuButton || !window.Lampa || !Lampa.Menu ||
-            typeof Lampa.Menu.render !== 'function') return;
-        var menu = Lampa.Menu.render();
-        var search = menu && menu.find ? menu.find('.menu__item[data-action="search"]') : null;
-        if (search && search.length) search.first().before(shopMenuButton);
+        if (!shopMenuButton || !document.querySelector) return;
+        var button = shopMenuButton[0] ||
+            (shopMenuButton.get && shopMenuButton.get(0)) || shopMenuButton;
+        var search = document.querySelector('.menu__item[data-action="search"]');
+        if (button && search && search.parentNode &&
+            (button.parentNode !== search.parentNode || button.nextSibling !== search)) {
+            search.parentNode.insertBefore(button, search);
+        }
     }
 
     function registerShopMenu() {
@@ -1986,7 +1989,7 @@
 
         Lampa.Lang.add({
             lcu_settings: { en: 'Cinema UI', ru: 'Cinema UI' },
-            lcu_shop: { en: 'Candy Shop', ru: 'Магазин конфет' },
+            lcu_shop: { en: 'Shop', ru: 'Магазин' },
             lcu_shop_balance: { en: 'Candy balance', ru: 'Баланс конфет' },
             lcu_shop_ice_cream_balance: { en: 'Ice creams', ru: 'Мороженое' },
             lcu_shop_ice_cream_button: { en: '🍦 Collect ice cream', ru: '🍦 Забрать мороженое' },
@@ -2275,7 +2278,7 @@
         if (Lampa.Lang.AddTranslation) {
             Lampa.Lang.AddTranslation('uk', {
                 lcu_settings: 'Cinema UI',
-                lcu_shop: 'Крамниця цукерок',
+                lcu_shop: 'Магазин',
                 lcu_shop_balance: 'Баланс цукерок',
                 lcu_shop_ice_cream_balance: 'Морозиво',
                 lcu_shop_ice_cream_button: '🍦 Забрати морозиво',
