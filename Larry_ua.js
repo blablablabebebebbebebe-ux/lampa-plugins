@@ -574,7 +574,6 @@
                     onSelect: function (choice) {
                         if (!choice || choice.value === undefined) return;
                         grantAdminCurrency(currencyName, choice.value);
-                        setTimeout(openCandyShop, 500);
                     }
                 });
             }
@@ -614,7 +613,6 @@
                     openAdminPanel();
                     return;
                 }
-                setTimeout(openCandyShop, 500);
             }
         });
     }
@@ -633,7 +631,6 @@
                 } else {
                     claimQuestReward(name);
                 }
-                setTimeout(openQuests, 500);
             }
         });
     }
@@ -1131,6 +1128,25 @@
             if (!Lampa.Storage.field || Lampa.Storage.field('card_quality') !== enabled) {
                 Lampa.Storage.set('card_quality', enabled);
             }
+        }
+    }
+
+    function apply4kPreference() {
+        if (!window.Lampa || !Lampa.Storage || !Lampa.Storage.field || !Lampa.Storage.set) return;
+        var previousKey = 'lcu_video_quality_before_4k';
+        var previousQuality = Lampa.Storage.field(previousKey);
+        if (setting('prefer_4k', false)) {
+            if (previousQuality === undefined || previousQuality === null || previousQuality === '') {
+                previousQuality = Lampa.Storage.field('video_quality_default');
+                if (previousQuality === undefined || previousQuality === null || previousQuality === '') {
+                    previousQuality = '1080';
+                }
+                Lampa.Storage.set(previousKey, previousQuality);
+            }
+            Lampa.Storage.set('video_quality_default', '2160');
+        } else if (previousQuality !== undefined && previousQuality !== null && previousQuality !== '') {
+            Lampa.Storage.set('video_quality_default', previousQuality);
+            Lampa.Storage.set(previousKey, '');
         }
     }
 
@@ -2113,6 +2129,8 @@
             lcu_poster_quality: { en: 'Poster image quality', ru: 'Качество постеров' },
             lcu_low_performance: { en: 'Low-performance mode', ru: 'Режим для слабых устройств' },
             lcu_low_performance_hint: { en: 'Reduces poster resolution and visual effects from this plugin for slower TVs and PCs.', ru: 'Снижает разрешение постеров и визуальные эффекты этого плагина для слабых ТВ и ПК.' },
+            lcu_prefer_4k: { en: 'Prefer 4K video', ru: 'Предпочитать видео 4K' },
+            lcu_prefer_4k_hint: { en: 'Select 2160p when a movie or episode provides it; otherwise use the source default.', ru: 'Выбирать 2160p, если фильм или серия поддерживает это разрешение; иначе использовать качество источника.' },
             lcu_show_source_quality: { en: 'Show plugin quality on movie posters', ru: 'Показывать качество источника на постерах' },
             lcu_poster_backdrop: { en: 'Poster-colored home background', ru: 'Фон из цветов постеров' },
             lcu_focus: { en: 'Accent focus highlight', ru: 'Цветовая подсветка фокуса' },
@@ -2387,6 +2405,8 @@
                 lcu_poster_quality: 'Якість зображень постерів',
                 lcu_low_performance: 'Режим для слабких пристроїв',
                 lcu_low_performance_hint: 'Знижує роздільну здатність постерів і візуальні ефекти цього плагіна для слабких ТВ та ПК.',
+                lcu_prefer_4k: 'Віддавати перевагу відео 4K',
+                lcu_prefer_4k_hint: 'Вибирати 2160p, якщо фільм або серія підтримує цю роздільну здатність; інакше використовувати якість джерела.',
                 lcu_show_source_quality: 'Показувати якість джерела на постерах',
                 lcu_poster_backdrop: 'Тло головної сторінки з кольорів постера',
                 lcu_focus: 'Підсвічування акцентом',
@@ -2571,6 +2591,7 @@
         };
 
         installColorPickerPreviews();
+        apply4kPreference();
 
         registerShopMenu();
         Lampa.SettingsApi.addComponent({
@@ -2599,6 +2620,9 @@
                     render();
                 } : name === 'show_source_quality' ? function () {
                     applyCardQuality();
+                    render();
+                } : name === 'prefer_4k' ? function () {
+                    apply4kPreference();
                     render();
                 } : name === 'gradient_count' ? function () {
                     render();
@@ -2712,6 +2736,7 @@
             standard: Lampa.Lang.translate('lcu_standard_quality')
         });
         addParam('low_performance', 'trigger', false, 'low_performance');
+        addParam('prefer_4k', 'trigger', false, 'prefer_4k');
         addParam('show_source_quality', 'trigger', true, 'show_source_quality');
         addParam('poster_backdrop', 'trigger', false, 'poster_backdrop');
         addParam('size', 'select', 'normal', 'size', {
