@@ -14,6 +14,7 @@
         find_avengers: 250
     };
     var shopMenuButton = null;
+    var questsMenuButton = null;
     var style = document.getElementById(styleId);
     var rainbowGradient = 'linear-gradient(90deg, #ff3158, #ff9d2e, #ffe14a, #45d483, #36c5f0, #6375ff, #c653ec, #ff3158)';
     var palettes = {
@@ -517,12 +518,6 @@
     function shopMenuItems() {
         var items = [
             { title: Lampa.Lang.translate('lcu_shop_claim_gift'), value: 'gift' },
-            { title: questButtonText('watch_one_hour'), value: 'quest:watch_one_hour' },
-            { title: questButtonText('watch_four_hours'), value: 'quest:watch_four_hours' },
-            { title: questButtonText('watch_ten_hours'), value: 'quest:watch_ten_hours' },
-            { title: questButtonText('discover_movies'), value: 'quest:discover_movies' },
-            { title: questButtonText('discover_twenty_movies'), value: 'quest:discover_twenty_movies' },
-            { title: questButtonText('find_avengers'), value: 'quest:find_avengers' },
             { title: Lampa.Lang.translate(shopValue('christmas_owned', false) ?
                 (shopValue('christmas_enabled', true) ? 'lcu_shop_christmas_on' : 'lcu_shop_christmas_off') :
                 'lcu_shop_buy_christmas'), value: 'buy:christmas' },
@@ -545,6 +540,17 @@
             items.push({ title: Lampa.Lang.translate('lcu_shop_admin_title'), value: 'admin' });
         }
         return items;
+    }
+
+    function questMenuItems() {
+        return [
+            { title: questButtonText('watch_one_hour'), value: 'watch_one_hour' },
+            { title: questButtonText('watch_four_hours'), value: 'watch_four_hours' },
+            { title: questButtonText('watch_ten_hours'), value: 'watch_ten_hours' },
+            { title: questButtonText('discover_movies'), value: 'discover_movies' },
+            { title: questButtonText('discover_twenty_movies'), value: 'discover_twenty_movies' },
+            { title: questButtonText('find_avengers'), value: 'find_avengers' }
+        ];
     }
 
     function openAdminPanel() {
@@ -593,15 +599,6 @@
                         showShopMessage(Lampa.Lang.translate('lcu_shop_gift_wait')
                             .replace('{minutes}', minutes));
                     }
-                } else if (value.indexOf('quest:') === 0) {
-                    var questName = value.slice(6);
-                    if (questName !== 'find_avengers') claimQuestReward(questName);
-                    else if (shopValue('quest_find_avengers_claimed', false)) {
-                        showShopMessage(Lampa.Lang.translate('lcu_shop_quest_completed'));
-                    } else {
-                        showShopMessage(Lampa.Lang.translate('lcu_shop_quest_find_avengers')
-                            .replace('{reward}', questRewards.find_avengers));
-                    }
                 } else if (value.indexOf('buy:') === 0) {
                     var kind = value.slice(4);
                     var prices = {
@@ -622,6 +619,25 @@
         });
     }
 
+    function openQuests() {
+        if (!window.Lampa || !Lampa.Select || !Lampa.Select.show) return;
+        Lampa.Select.show({
+            title: Lampa.Lang.translate('lcu_shop_quests'),
+            items: questMenuItems(),
+            onSelect: function (selected) {
+                if (!selected || !selected.value) return;
+                var name = selected.value;
+                if (name === 'find_avengers' && !shopValue('quest_find_avengers_claimed', false)) {
+                    showShopMessage(Lampa.Lang.translate('lcu_shop_quest_find_avengers')
+                        .replace('{reward}', questRewards.find_avengers));
+                } else {
+                    claimQuestReward(name);
+                }
+                setTimeout(openQuests, 500);
+            }
+        });
+    }
+
     function registerShopMenu() {
         if (!window.Lampa || !Lampa.Head || typeof Lampa.Head.addIcon !== 'function') return;
         if (!shopMenuButton) {
@@ -631,6 +647,15 @@
                 shopMenuButton.attr('title', Lampa.Lang.translate('lcu_shop'));
                 shopMenuButton.attr('aria-label', Lampa.Lang.translate('lcu_shop'));
                 shopMenuButton.addClass('lcu-shop-header-action');
+            }
+        }
+        if (!questsMenuButton) {
+            var questIcon = '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M12 2 14.8 8l6.5.8-4.8 4.5 1.3 6.5L12 16.5l-5.8 3.3 1.3-6.5-4.8-4.5L9.2 8 12 2Zm0 4.5-1.4 3-3.3.4 2.4 2.3-.6 3.3 2.9-1.7 2.9 1.7-.6-3.3 2.4-2.3-3.3-.4-1.4-3Z"/></svg>';
+            questsMenuButton = Lampa.Head.addIcon(questIcon, openQuests);
+            if (questsMenuButton && questsMenuButton.attr) {
+                questsMenuButton.attr('title', Lampa.Lang.translate('lcu_shop_quests'));
+                questsMenuButton.attr('aria-label', Lampa.Lang.translate('lcu_shop_quests'));
+                questsMenuButton.addClass('lcu-quests-header-action');
             }
         }
     }
