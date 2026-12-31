@@ -4,9 +4,16 @@
     var styleId = 'lampa-cinema-ui';
     var shopStyleId = 'lampa-candy-shop-style';
     var component = 'lampa_cinema_ui';
-    var shopComponent = 'lampa_candy_shop';
-    var questSceneMovieId = '1003596';
-    var questSceneTime = 5432;
+    var avengersMovieId = '1003596';
+    var questRewards = {
+        watch_one_hour: 50,
+        watch_four_hours: 150,
+        watch_ten_hours: 500,
+        discover_movies: 100,
+        discover_twenty_movies: 300,
+        find_avengers: 250
+    };
+    var shopMenuButton = null;
     var style = document.getElementById(styleId);
     var rainbowGradient = 'linear-gradient(90deg, #ff3158, #ff9d2e, #ffe14a, #45d483, #36c5f0, #6375ff, #c653ec, #ff3158)';
     var palettes = {
@@ -202,21 +209,22 @@
         var permit = window.Lampa && Lampa.Account && Lampa.Account.Permit;
         var account = permit && permit.account;
         return Boolean(permit && permit.token && account && account.email &&
-            String(account.email).toLowerCase() === 'kostyafilatov74@mail.com');
+            String(account.email).trim().toLowerCase() === 'kostyafilatov74@mail.com');
     }
 
-    function grantAdminCurrency(currency) {
+    function grantAdminCurrency(currency, requestedAmount) {
         if (!isShopAdmin()) return;
-        var amount = Number(Lampa.Storage.field('lcu_shop_admin_' + currency + '_amount'));
+        var amount = requestedAmount === undefined ?
+            (currency === 'ice_cream' ? 1 : 100) : Number(requestedAmount);
         if (!isFinite(amount) || Math.floor(amount) !== amount ||
             amount < 1 || amount > 2147483647) {
             showShopMessage(Lampa.Lang.translate('lcu_shop_admin_invalid'));
             return;
         }
         if (currency === 'ice_cream') {
-            setIceCreamBalance(iceCreamBalance() + amount);
+            setIceCreamBalance(Math.min(2147483647, iceCreamBalance() + amount));
         } else {
-            setCandyBalance(candyBalance() + amount);
+            setCandyBalance(Math.min(2147483647, candyBalance() + amount));
         }
         showShopMessage(Lampa.Lang.translate('lcu_shop_admin_granted')
             .replace('{count}', amount)
@@ -300,7 +308,6 @@
         updateShopItemLabel('sunset_theme', 'lcu_shop_buy_sunset');
         updateShopItemLabel('ice_cream_theme', 'lcu_shop_buy_ice_cream_theme');
         updateShopItemLabel('color_pack', 'lcu_shop_buy_color_pack');
-        updateQuestDisplay();
     }
 
     function updateShopItemLabel(kind, buyKey) {
@@ -325,7 +332,7 @@
             Number(setting('gradient_count', '2')) === 4 ? '' : 'none';
     }
 
-    function showShopMessage(message) {
+    function showShopMessage(message, duration) {
         if (!document.body) return;
         var toast = document.getElementById('lcu-shop-toast');
         if (!toast) {
@@ -339,7 +346,7 @@
         clearTimeout(window.lcu_shop_toast_timer);
         window.lcu_shop_toast_timer = setTimeout(function () {
             toast.classList.remove('lcu-shop-toast--visible');
-        }, 3200);
+        }, duration || 3200);
     }
 
     function questWatchSeconds() {
@@ -353,10 +360,13 @@
     }
 
     function questIsReady(name) {
+        if (shopValue('quest_' + name + '_claimed', false)) return false;
+        if (name === 'watch_one_hour') return questWatchSeconds() >= 60 * 60;
         if (name === 'watch_four_hours') return questWatchSeconds() >= 4 * 60 * 60;
         if (name === 'watch_ten_hours') return questWatchSeconds() >= 10 * 60 * 60;
         if (name === 'discover_movies') return questMovieIds().length >= 5;
-        return name === 'thor_scene' && !!shopValue('quest_thor_scene_ready', false);
+        if (name === 'discover_twenty_movies') return questMovieIds().length >= 20;
+        return name === 'find_avengers' && !!shopValue('quest_find_avengers_ready', false);
     }
 
     function questButtonText(name) {
@@ -364,35 +374,40 @@
             return Lampa.Lang.translate('lcu_shop_quest_completed');
         }
         if (questIsReady(name)) {
-            return Lampa.Lang.translate('lcu_shop_quest_collect');
+            return Lampa.Lang.translate('lcu_shop_quest_collect')
+                .replace('{reward}', questRewards[name]);
+        }
+        if (name === 'watch_one_hour') {
+            return Lampa.Lang.translate('lcu_shop_quest_watch_one_hour')
+                .replace('{minutes}', Math.min(60, Math.floor(questWatchSeconds() / 60)))
+                .replace('{reward}', questRewards[name]);
         }
         if (name === 'watch_four_hours') {
             return Lampa.Lang.translate('lcu_shop_quest_watch_four_hours')
-                .replace('{minutes}', Math.min(240, Math.floor(questWatchSeconds() / 60)));
+                .replace('{minutes}', Math.min(240, Math.floor(questWatchSeconds() / 60)))
+                .replace('{reward}', questRewards[name]);
         }
         if (name === 'watch_ten_hours') {
             return Lampa.Lang.translate('lcu_shop_quest_watch_ten_hours')
-                .replace('{minutes}', Math.min(600, Math.floor(questWatchSeconds() / 60)));
+                .replace('{minutes}', Math.min(600, Math.floor(questWatchSeconds() / 60)))
+                .replace('{reward}', questRewards[name]);
         }
         if (name === 'discover_movies') {
             return Lampa.Lang.translate('lcu_shop_quest_discover_movies')
-                .replace('{count}', Math.min(5, questMovieIds().length));
+                .replace('{count}', Math.min(5, questMovieIds().length))
+                .replace('{reward}', questRewards[name]);
         }
-        return Lampa.Lang.translate('lcu_shop_quest_thor_scene');
+        if (name === 'discover_twenty_movies') {
+            return Lampa.Lang.translate('lcu_shop_quest_discover_twenty_movies')
+                .replace('{count}', Math.min(20, questMovieIds().length))
+                .replace('{reward}', questRewards[name]);
+        }
+        return Lampa.Lang.translate('lcu_shop_quest_find_avengers')
+            .replace('{reward}', questRewards[name]);
     }
 
-    function updateQuestDisplay() {
-        if (!document.querySelector || !window.Lampa || !Lampa.Lang) return;
-        ['watch_four_hours', 'watch_ten_hours', 'discover_movies', 'thor_scene']
-            .forEach(function (name) {
-                var item = document.querySelector('.lcu-shop-quest-' + name + ' .settings-param__name');
-                if (item) item.textContent = questButtonText(name);
-            });
-    }
-
-    function claimQuestReward(name) {
+    function claimQuestReward(name, message, duration) {
         if (shopValue('quest_' + name + '_claimed', false)) {
-            showShopMessage(Lampa.Lang.translate('lcu_shop_quest_completed'));
             return;
         }
         if (!questIsReady(name)) {
@@ -400,11 +415,9 @@
             return;
         }
         setShopValue('quest_' + name + '_claimed', true);
-        setCandyBalance(candyBalance() + 100);
-        updateQuestDisplay();
-        var popup = document.getElementById('lcu-thor-quest-popup');
-        if (popup && popup.parentNode) popup.parentNode.removeChild(popup);
-        showShopMessage(Lampa.Lang.translate('lcu_shop_quest_completed') + ' +100');
+        setCandyBalance(Math.min(2147483647, candyBalance() + questRewards[name]));
+        showShopMessage(message || Lampa.Lang.translate('lcu_shop_quest_completed')
+            .replace('{reward}', questRewards[name]), duration || 10000);
     }
 
     function questMovieId(movie) {
@@ -433,10 +446,9 @@
             var mediaType = movie.media_type || movie.type;
             if (mediaType && mediaType !== 'movie') return;
             var ids = questMovieIds();
-            if (ids.length < 5 && ids.indexOf(id) === -1) {
+            if (ids.length < 20 && ids.indexOf(id) === -1) {
                 ids.push(id);
                 setShopValue('quest_movie_ids', ids.join(','));
-                updateQuestDisplay();
             }
         }
 
@@ -450,34 +462,22 @@
                 var id = questMovieId(movie);
                 if (id) activeMovieId = id;
             }
+            if (event.type === 'start' && activeMovieId === avengersMovieId &&
+                !shopValue('quest_find_avengers_claimed', false)) {
+                setShopValue('quest_find_avengers_ready', true);
+                claimQuestReward(
+                    'find_avengers',
+                    Lampa.Lang.translate('lcu_shop_quest_found')
+                        .replace('{reward}', questRewards.find_avengers),
+                    10000
+                );
+            }
             if (event.type === 'end' || event.type === 'destroy') {
                 activeMovieId = '';
                 activeVideo = null;
                 lastWallTime = 0;
                 lastVideoTime = 0;
             }
-        }
-
-        function spawnSceneQuest() {
-            if (document.getElementById('lcu-thor-quest-popup') ||
-                shopValue('quest_thor_scene_claimed', false)) return;
-
-            var popup = document.createElement('button');
-            popup.id = 'lcu-thor-quest-popup';
-            popup.type = 'button';
-            popup.className = 'lcu-gift-popup lcu-quest-popup selector';
-            popup.setAttribute('aria-label', Lampa.Lang.translate('lcu_shop_quest_scene_popup'));
-            popup.textContent = Lampa.Lang.translate('lcu_shop_quest_scene_popup');
-            popup.addEventListener('click', function () {
-                claimQuestReward('thor_scene');
-            });
-            popup.addEventListener('keydown', function (event) {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    claimQuestReward('thor_scene');
-                }
-            });
-            document.body.appendChild(popup);
         }
 
         function trackPlayback() {
@@ -503,16 +503,6 @@
                 advanced <= elapsed * 2.5 + 0.5) {
                 var seconds = questWatchSeconds() + Math.floor(Math.min(elapsed, advanced));
                 setShopValue('quest_watch_seconds', seconds);
-                updateQuestDisplay();
-            }
-
-            if (activeMovieId === questSceneMovieId &&
-                lastVideoTime < questSceneTime && video.currentTime >= questSceneTime &&
-                advanced > 0 && advanced <= elapsed * 2.5 + 0.5 &&
-                !shopValue('quest_thor_scene_ready', false)) {
-                setShopValue('quest_thor_scene_ready', true);
-                updateQuestDisplay();
-                spawnSceneQuest();
             }
 
             lastWallTime = now;
@@ -522,6 +512,145 @@
         Lampa.Listener.follow('full', recordMoviePage);
         Lampa.Listener.follow('player', playerEvent);
         window.lcu_shop_quest_timer = setInterval(trackPlayback, 1000);
+    }
+
+    function shopMenuItems() {
+        var items = [
+            { title: Lampa.Lang.translate('lcu_shop_claim_gift'), value: 'gift' },
+            { title: questButtonText('watch_one_hour'), value: 'quest:watch_one_hour' },
+            { title: questButtonText('watch_four_hours'), value: 'quest:watch_four_hours' },
+            { title: questButtonText('watch_ten_hours'), value: 'quest:watch_ten_hours' },
+            { title: questButtonText('discover_movies'), value: 'quest:discover_movies' },
+            { title: questButtonText('discover_twenty_movies'), value: 'quest:discover_twenty_movies' },
+            { title: questButtonText('find_avengers'), value: 'quest:find_avengers' },
+            { title: Lampa.Lang.translate(shopValue('christmas_owned', false) ?
+                (shopValue('christmas_enabled', true) ? 'lcu_shop_christmas_on' : 'lcu_shop_christmas_off') :
+                'lcu_shop_buy_christmas'), value: 'buy:christmas' },
+            { title: Lampa.Lang.translate(shopValue('gradient_owned', false) ?
+                'lcu_shop_gradient_owned' : 'lcu_shop_buy_gradient'), value: 'buy:gradient' },
+            { title: Lampa.Lang.translate(shopValue('ocean_theme_owned', false) ?
+                (shopValue('ocean_theme_enabled', true) ? 'lcu_shop_theme_on' : 'lcu_shop_theme_off') :
+                'lcu_shop_buy_ocean'), value: 'buy:ocean_theme' },
+            { title: Lampa.Lang.translate(shopValue('sunset_theme_owned', false) ?
+                (shopValue('sunset_theme_enabled', true) ? 'lcu_shop_theme_on' : 'lcu_shop_theme_off') :
+                'lcu_shop_buy_sunset'), value: 'buy:sunset_theme' },
+            { title: Lampa.Lang.translate(shopValue('ice_cream_theme_owned', false) ?
+                (shopValue('ice_cream_theme_enabled', true) ? 'lcu_shop_theme_on' : 'lcu_shop_theme_off') :
+                'lcu_shop_buy_ice_cream_theme'), value: 'buy:ice_cream_theme' },
+            { title: Lampa.Lang.translate(shopValue('color_pack_owned', false) ?
+                'lcu_shop_color_pack_owned' : 'lcu_shop_buy_color_pack'), value: 'buy:color_pack' }
+        ];
+
+        if (isShopAdmin()) {
+            items.push({ title: Lampa.Lang.translate('lcu_shop_admin_title'), value: 'admin' });
+        }
+        return items;
+    }
+
+    function openAdminPanel() {
+        if (!isShopAdmin() || !Lampa.Select || !Lampa.Select.show) return;
+        Lampa.Select.show({
+            title: Lampa.Lang.translate('lcu_shop_admin_title'),
+            items: [
+                { title: Lampa.Lang.translate('lcu_shop_admin_grant_candies'), value: 'candies' },
+                { title: Lampa.Lang.translate('lcu_shop_admin_grant_ice_cream'), value: 'ice_cream' }
+            ],
+            onSelect: function (currency) {
+                Lampa.Select.close();
+                if (!currency || !currency.value || !isShopAdmin()) return;
+                var currencyName = currency.value;
+                var amounts = currencyName === 'candies' ? [10, 50, 100, 500, 1000, 10000] : [1, 5, 10, 50];
+                Lampa.Select.show({
+                    title: Lampa.Lang.translate(currencyName === 'candies' ?
+                        'lcu_shop_admin_candy_amount' : 'lcu_shop_admin_ice_cream_amount'),
+                    items: amounts.map(function (amount) {
+                        return { title: String(amount), value: amount };
+                    }),
+                    onSelect: function (choice) {
+                        Lampa.Select.close();
+                        if (!choice || choice.value === undefined) return;
+                        grantAdminCurrency(currencyName, choice.value);
+                        setTimeout(openCandyShop, 500);
+                    }
+                });
+            }
+        });
+    }
+
+    function openCandyShop() {
+        if (!window.Lampa || !Lampa.Select || !Lampa.Select.show) return;
+        var title = Lampa.Lang.translate('lcu_shop') + ' · ' +
+            Lampa.Lang.translate('lcu_shop_balance') + ': ' + candyBalance() + ' · ' +
+            Lampa.Lang.translate('lcu_shop_ice_cream_balance') + ': ' + iceCreamBalance();
+        Lampa.Select.show({
+            title: title,
+            items: shopMenuItems(),
+            onSelect: function (selected) {
+                Lampa.Select.close();
+                if (!selected || !selected.value) return;
+                var value = selected.value;
+                if (value === 'gift') {
+                    if (!claimGift()) {
+                        var next = parseInt(shopValue('next_gift_at', 0), 10) || 0;
+                        var minutes = Math.max(1, Math.ceil((next - Date.now()) / 60000));
+                        showShopMessage(Lampa.Lang.translate('lcu_shop_gift_wait')
+                            .replace('{minutes}', minutes));
+                    }
+                } else if (value.indexOf('quest:') === 0) {
+                    var questName = value.slice(6);
+                    if (questName !== 'find_avengers') claimQuestReward(questName);
+                    else if (shopValue('quest_find_avengers_claimed', false)) {
+                        showShopMessage(Lampa.Lang.translate('lcu_shop_quest_completed'));
+                    } else {
+                        showShopMessage(Lampa.Lang.translate('lcu_shop_quest_find_avengers')
+                            .replace('{reward}', questRewards.find_avengers));
+                    }
+                } else if (value.indexOf('buy:') === 0) {
+                    var kind = value.slice(4);
+                    var prices = {
+                        christmas: 100,
+                        gradient: 250,
+                        ocean_theme: 75,
+                        sunset_theme: 75,
+                        ice_cream_theme: 3,
+                        color_pack: 150
+                    };
+                    buyShopItem(kind, prices[kind], kind === 'ice_cream_theme' ? 'ice_cream' : 'candies');
+                } else if (value === 'admin') {
+                    openAdminPanel();
+                    return;
+                }
+                setTimeout(openCandyShop, 500);
+            }
+        });
+    }
+
+    function placeShopMenuButton() {
+        if (!shopMenuButton || !window.Lampa || !Lampa.Menu ||
+            typeof Lampa.Menu.render !== 'function') return;
+        var menu = Lampa.Menu.render();
+        var search = menu && menu.find ? menu.find('.menu__item[data-action="search"]') : null;
+        if (search && search.length) search.first().before(shopMenuButton);
+    }
+
+    function registerShopMenu() {
+        if (!window.Lampa || !Lampa.Menu || typeof Lampa.Menu.addButton !== 'function') return;
+        if (!shopMenuButton) {
+            var icon = '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M4 7h16l-1.5 14h-13L4 7Zm4-3a4 4 0 0 1 8 0v2h-2V4a2 2 0 0 0-4 0v2H8V4Z"/></svg>';
+            shopMenuButton = Lampa.Menu.addButton(icon, Lampa.Lang.translate('lcu_shop'), openCandyShop);
+            if (shopMenuButton && shopMenuButton.attr) {
+                shopMenuButton.attr('data-action', 'lcu_candy_shop');
+            }
+        }
+        placeShopMenuButton();
+        if (!window.lcu_shop_menu_listener && Lampa.Listener && Lampa.Listener.follow) {
+            window.lcu_shop_menu_listener = true;
+            Lampa.Listener.follow('menu', function (event) {
+                if (event.type === 'start' || event.type === 'end') {
+                    setTimeout(placeShopMenuButton, 100);
+                }
+            });
+        }
     }
 
     function buyShopItem(kind, price, currency) {
@@ -669,11 +798,6 @@
                     bottom: max(6em, calc(env(safe-area-inset-bottom, 0px) + 4.5em));
                     background: linear-gradient(135deg, #fff1c7, #8bd7f4);
                     color: #18304a;
-                }
-                .lcu-quest-popup {
-                    bottom: 10em;
-                    bottom: max(10em, calc(env(safe-area-inset-bottom, 0px) + 8.5em));
-                    background: linear-gradient(135deg, #713fc4, #bd3b73);
                 }
                 .lcu-gift-popup:focus,
                 .lcu-gift-popup:hover {
@@ -1871,12 +1995,14 @@
             lcu_shop_gift_button: { en: '🎁 Claim 10 candies', ru: '🎁 Забрать 10 конфет' },
             lcu_shop_claim_gift: { en: 'Collect available gift', ru: 'Забрать доступный подарок' },
             lcu_shop_quests: { en: 'Quests', ru: 'Задания' },
-            lcu_shop_quest_watch_four_hours: { en: 'Quest: Watch movies — {minutes}/240 min · 100 candies', ru: 'Задание: Смотрите фильмы — {minutes}/240 мин · 100 конфет' },
-            lcu_shop_quest_watch_ten_hours: { en: 'Quest: Movie marathon — {minutes}/600 min · 100 candies', ru: 'Задание: Киномарафон — {minutes}/600 мин · 100 конфет' },
-            lcu_shop_quest_discover_movies: { en: 'Quest: Explore 5 films — {count}/5 · 100 candies', ru: 'Задание: Найдите 5 фильмов — {count}/5 · 100 конфет' },
-            lcu_shop_quest_thor_scene: { en: 'Quest: Find Thor’s power-up scene at 1:30:32 · 100 candies', ru: 'Задание: Найдите сцену с силой Тора на 1:30:32 · 100 конфет' },
-            lcu_shop_quest_scene_popup: { en: '⚡ Thor scene found! Complete quest · +100 candies', ru: '⚡ Сцена с Тором найдена! Завершить задание · +100 конфет' },
-            lcu_shop_quest_collect: { en: 'Collect quest reward · +100 candies', ru: 'Забрать награду за задание · +100 конфет' },
+            lcu_shop_quest_watch_one_hour: { en: 'Quest: Watch 1 hour — {minutes}/60 min · {reward} candies', ru: 'Задание: Смотрите 1 час — {minutes}/60 мин · {reward} конфет' },
+            lcu_shop_quest_watch_four_hours: { en: 'Quest: Watch 4 hours — {minutes}/240 min · {reward} candies', ru: 'Задание: Смотрите 4 часа — {minutes}/240 мин · {reward} конфет' },
+            lcu_shop_quest_watch_ten_hours: { en: 'Hard quest: Watch 10 hours — {minutes}/600 min · {reward} candies', ru: 'Сложное задание: Смотрите 10 часов — {minutes}/600 мин · {reward} конфет' },
+            lcu_shop_quest_discover_movies: { en: 'Quest: Explore 5 films — {count}/5 · {reward} candies', ru: 'Задание: Найдите 5 фильмов — {count}/5 · {reward} конфет' },
+            lcu_shop_quest_discover_twenty_movies: { en: 'Hard quest: Explore 20 films — {count}/20 · {reward} candies', ru: 'Сложное задание: Найдите 20 фильмов — {count}/20 · {reward} конфет' },
+            lcu_shop_quest_find_avengers: { en: 'Quest: Start Avengers: Doomsday — {reward} candies', ru: 'Задание: Запустите «Мстители: Судный день» — {reward} конфет' },
+            lcu_shop_quest_found: { en: 'You found this! Quest completed! +{reward} candies', ru: 'Вы нашли это! Задание выполнено! +{reward} конфет' },
+            lcu_shop_quest_collect: { en: 'Collect quest reward · +{reward} candies', ru: 'Забрать награду за задание · +{reward} конфет' },
             lcu_shop_quest_completed: { en: 'Quest completed!', ru: 'Задание выполнено!' },
             lcu_shop_quest_progress: { en: 'Keep watching or exploring to complete this quest.', ru: 'Продолжайте смотреть фильмы или изучать каталог, чтобы выполнить задание.' },
             lcu_shop_gift_wait: { en: 'Next gift in about {minutes} min.', ru: 'Следующий подарок примерно через {minutes} мин.' },
@@ -2158,12 +2284,14 @@
                 lcu_shop_gift_button: '🎁 Забрати 10 цукерок',
                 lcu_shop_claim_gift: 'Забрати доступний подарунок',
                 lcu_shop_quests: 'Завдання',
-                lcu_shop_quest_watch_four_hours: 'Завдання: Дивіться фільми — {minutes}/240 хв · 100 цукерок',
-                lcu_shop_quest_watch_ten_hours: 'Завдання: Кіномарафон — {minutes}/600 хв · 100 цукерок',
-                lcu_shop_quest_discover_movies: 'Завдання: Перегляньте 5 фільмів — {count}/5 · 100 цукерок',
-                lcu_shop_quest_thor_scene: 'Завдання: Знайдіть сцену сили Тора на 1:30:32 · 100 цукерок',
-                lcu_shop_quest_scene_popup: '⚡ Сцену з Тором знайдено! Виконати завдання · +100 цукерок',
-                lcu_shop_quest_collect: 'Забрати нагороду за завдання · +100 цукерок',
+                lcu_shop_quest_watch_one_hour: 'Завдання: Дивіться 1 годину — {minutes}/60 хв · {reward} цукерок',
+                lcu_shop_quest_watch_four_hours: 'Завдання: Дивіться 4 години — {minutes}/240 хв · {reward} цукерок',
+                lcu_shop_quest_watch_ten_hours: 'Складне завдання: Дивіться 10 годин — {minutes}/600 хв · {reward} цукерок',
+                lcu_shop_quest_discover_movies: 'Завдання: Знайдіть 5 фільмів — {count}/5 · {reward} цукерок',
+                lcu_shop_quest_discover_twenty_movies: 'Складне завдання: Знайдіть 20 фільмів — {count}/20 · {reward} цукерок',
+                lcu_shop_quest_find_avengers: 'Завдання: Запустіть «Месники: Судний день» — {reward} цукерок',
+                lcu_shop_quest_found: 'Ви знайшли це! Завдання виконано! +{reward} цукерок',
+                lcu_shop_quest_collect: 'Забрати нагороду за завдання · +{reward} цукерок',
                 lcu_shop_quest_completed: 'Завдання виконано!',
                 lcu_shop_quest_progress: 'Продовжуйте дивитися фільми або переглядати каталог, щоб виконати завдання.',
                 lcu_shop_gift_wait: 'Наступний подарунок приблизно через {minutes} хв.',
@@ -2437,123 +2565,7 @@
 
         installColorPickerPreviews();
 
-        Lampa.SettingsApi.addComponent({
-            component: shopComponent,
-            name: Lampa.Lang.translate('lcu_shop'),
-            icon: '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M20 7h-2.2a3.2 3.2 0 0 0-5.8-2 3.2 3.2 0 0 0-5.8 2H4v14h16V7ZM9.2 5.5c.8 0 1.4.7 1.4 1.5H9.2a1.5 1.5 0 0 1 0-3c.7 0 1.2.5 1.4 1.1a3.1 3.1 0 0 0-1.4-.4Zm5.6 0c-.5 0-1 .2-1.4.4.2-.6.7-1.1 1.4-1.1a1.5 1.5 0 0 1 0 3h-1.4c0-.8.6-1.5 1.4-1.5ZM6 9h5v10H6V9Zm7 10V9h5v10h-5Z"/></svg>',
-            after: 'interface'
-        });
-
-        function addShopParam(name, type, titleKey, descriptionKey, onChange, onRender) {
-            var data = {
-                component: shopComponent,
-                param: { name: 'lcu_shop_' + name, type: type, default: false },
-                field: { name: Lampa.Lang.translate(titleKey) }
-            };
-            if (descriptionKey) data.field.description = Lampa.Lang.translate(descriptionKey);
-            if (onChange) data.onChange = onChange;
-            if (onRender) data.onRender = onRender;
-            Lampa.SettingsApi.addParam(data);
-        }
-
-        addShopParam('balance', 'static', 'lcu_shop_balance', 'lcu_shop_intro', null, function (item) {
-            item.addClass('lcu-shop-balance');
-            item.find('.settings-param__name').text(
-                Lampa.Lang.translate('lcu_shop_balance') + ': ' + candyBalance() +
-                    ' · ' + Lampa.Lang.translate('lcu_shop_ice_cream_balance') + ': ' + iceCreamBalance()
-            );
-        });
-        addShopParam('claim', 'button', 'lcu_shop_claim_gift', null, function () {
-            if (claimGift()) return;
-            var next = parseInt(shopValue('next_gift_at', 0), 10) || 0;
-            var minutes = Math.max(1, Math.ceil((next - Date.now()) / 60000));
-            showShopMessage(Lampa.Lang.translate('lcu_shop_gift_wait').replace('{minutes}', minutes));
-        });
-        addShopParam('quests_title', 'title', 'lcu_shop_quests');
-        [
-            ['watch_four_hours', 'lcu_shop_quest_watch_four_hours'],
-            ['watch_ten_hours', 'lcu_shop_quest_watch_ten_hours'],
-            ['discover_movies', 'lcu_shop_quest_discover_movies'],
-            ['thor_scene', 'lcu_shop_quest_thor_scene']
-        ].forEach(function (quest) {
-            addShopParam('quest_' + quest[0], 'button', quest[1], null, function () {
-                claimQuestReward(quest[0]);
-            }, function (item) {
-                item.addClass('lcu-shop-quest lcu-shop-quest-' + quest[0]);
-                item.find('.settings-param__name').text(questButtonText(quest[0]));
-            });
-        });
-        addShopParam('christmas', 'button', 'lcu_shop_buy_christmas', null, function () {
-            buyShopItem('christmas', 100);
-        }, function (item) {
-            item.addClass('lcu-shop-christmas');
-            var label = shopValue('christmas_owned', false) ?
-                Lampa.Lang.translate(shopValue('christmas_enabled', true) ?
-                    'lcu_shop_christmas_on' : 'lcu_shop_christmas_off') :
-                Lampa.Lang.translate('lcu_shop_buy_christmas');
-            item.find('.settings-param__name').text(label);
-        });
-        addShopParam('gradient', 'button', 'lcu_shop_buy_gradient', null, function () {
-            buyShopItem('gradient', 250);
-        }, function (item) {
-            item.addClass('lcu-shop-gradient');
-            item.find('.settings-param__name').text(Lampa.Lang.translate(
-                shopValue('gradient_owned', false) ? 'lcu_shop_gradient_owned' : 'lcu_shop_buy_gradient'
-            ));
-        });
-        function addPurchasedShopItem(kind, titleKey, price, currency) {
-            addShopParam(kind, 'button', titleKey, null, function () {
-                buyShopItem(kind, price, currency);
-            }, function (item) {
-                item.addClass('lcu-shop-item-' + kind);
-                updateShopItemLabel(kind, titleKey);
-            });
-        }
-        addPurchasedShopItem('ocean_theme', 'lcu_shop_buy_ocean', 75);
-        addPurchasedShopItem('sunset_theme', 'lcu_shop_buy_sunset', 75);
-        addPurchasedShopItem('ice_cream_theme', 'lcu_shop_buy_ice_cream_theme', 3, 'ice_cream');
-        addPurchasedShopItem('color_pack', 'lcu_shop_buy_color_pack', 150);
-        if (isShopAdmin()) {
-            Lampa.SettingsApi.addParam({
-                component: shopComponent,
-                param: { name: 'lcu_shop_admin_title', type: 'title', default: false },
-                field: { name: Lampa.Lang.translate('lcu_shop_admin_title') }
-            });
-            Lampa.SettingsApi.addParam({
-                component: shopComponent,
-                param: {
-                    name: 'lcu_shop_admin_candy_amount',
-                    type: 'input',
-                    values: '',
-                    default: '100',
-                    placeholder: '100'
-                },
-                field: { name: Lampa.Lang.translate('lcu_shop_admin_candy_amount') }
-            });
-            Lampa.SettingsApi.addParam({
-                component: shopComponent,
-                param: { name: 'lcu_shop_admin_grant_candies', type: 'button', default: false },
-                field: { name: Lampa.Lang.translate('lcu_shop_admin_grant_candies') },
-                onChange: function () { grantAdminCurrency('candies'); }
-            });
-            Lampa.SettingsApi.addParam({
-                component: shopComponent,
-                param: {
-                    name: 'lcu_shop_admin_ice_cream_amount',
-                    type: 'input',
-                    values: '',
-                    default: '1',
-                    placeholder: '1'
-                },
-                field: { name: Lampa.Lang.translate('lcu_shop_admin_ice_cream_amount') }
-            });
-            Lampa.SettingsApi.addParam({
-                component: shopComponent,
-                param: { name: 'lcu_shop_admin_grant_ice_cream', type: 'button', default: false },
-                field: { name: Lampa.Lang.translate('lcu_shop_admin_grant_ice_cream') },
-                onChange: function () { grantAdminCurrency('ice_cream'); }
-            });
-        }
+        registerShopMenu();
         Lampa.SettingsApi.addComponent({
             component: component,
             name: Lampa.Lang.translate('lcu_settings'),
