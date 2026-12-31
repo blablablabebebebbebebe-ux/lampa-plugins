@@ -196,19 +196,72 @@
         updateShopDisplay();
     }
 
+    function isShopAdmin() {
+        var permit = window.Lampa && Lampa.Account && Lampa.Account.Permit;
+        var account = permit && permit.account;
+        return Boolean(permit && permit.token && account && account.email &&
+            String(account.email).toLowerCase() === 'kostyafilatov74@mail.com');
+    }
+
+    function grantAdminCurrency(currency) {
+        if (!isShopAdmin()) return;
+        var amount = Number(Lampa.Storage.field('lcu_shop_admin_' + currency + '_amount'));
+        if (!isFinite(amount) || Math.floor(amount) !== amount ||
+            amount < 1 || amount > 2147483647) {
+            showShopMessage(Lampa.Lang.translate('lcu_shop_admin_invalid'));
+            return;
+        }
+        if (currency === 'ice_cream') {
+            setIceCreamBalance(iceCreamBalance() + amount);
+        } else {
+            setCandyBalance(candyBalance() + amount);
+        }
+        showShopMessage(Lampa.Lang.translate('lcu_shop_admin_granted')
+            .replace('{count}', amount)
+            .replace('{currency}', Lampa.Lang.translate(currency === 'ice_cream' ?
+                'lcu_shop_ice_cream_balance' : 'lcu_shop_balance')));
+    }
+
+    function setIceCreamBalance(balance) {
+        setShopValue('ice_cream', Math.max(0, Math.floor(balance)));
+        updateShopDisplay();
+    }
+
+    function iceCreamBalance() {
+        var balance = parseInt(shopValue('ice_cream', 0), 10);
+        return isFinite(balance) && balance > 0 ? balance : 0;
+    }
+
+    function addIceCream() {
+        setShopValue('ice_cream', iceCreamBalance() + 1);
+        updateShopDisplay();
+        showShopMessage(Lampa.Lang.translate('lcu_shop_ice_cream_claimed'));
+    }
+
+    function claimIceCreamGift() {
+        var gift = document.getElementById('lcu-ice-cream-gift');
+        if (!gift) return false;
+        addIceCream();
+        if (gift.parentNode) gift.parentNode.removeChild(gift);
+        return true;
+    }
+
     function configuredGradient() {
         if (!shopValue('gradient_owned', false)) return rainbowGradient;
-        var count = setting('gradient_count', '2') === '3' ? 3 : 2;
+        var maximum = shopValue('color_pack_owned', false) ? 4 : 3;
+        var count = Math.max(2, Math.min(maximum, Number(setting('gradient_count', '2')) || 2));
         var stops = [];
         for (var index = 1; index <= count; index++) {
-            var selected = palettes[setting('gradient_color_' + index, index === 1 ? 'mint' : 'cyan')];
-            stops.push(selected ? selected.accent : (index === 1 ? '#75f0ce' : '#61e6ed'));
+            var fallback = ['mint', 'cyan', 'violet', 'rose'][index - 1];
+            var selected = palettes[setting('gradient_color_' + index, fallback)];
+            stops.push(selected ? selected.accent : palettes[fallback].accent);
         }
         return 'linear-gradient(90deg, ' + stops.join(', ') + ')';
     }
 
     function rainbowAnimationEnabled() {
-        return !shopValue('gradient_owned', false) || setting('gradient_animated', true);
+        return (!shopValue('gradient_owned', false) || setting('gradient_animated', true)) &&
+            !setting('low_performance', false);
     }
 
     function solidColorOptions() {
@@ -225,7 +278,8 @@
         if (!document.querySelector) return;
         var balance = document.querySelector('.lcu-shop-balance .settings-param__name');
         if (balance && window.Lampa && Lampa.Lang) {
-            balance.textContent = Lampa.Lang.translate('lcu_shop_balance') + ': ' + candyBalance();
+            balance.textContent = Lampa.Lang.translate('lcu_shop_balance') + ': ' + candyBalance() +
+                ' · ' + Lampa.Lang.translate('lcu_shop_ice_cream_balance') + ': ' + iceCreamBalance();
         }
         var christmas = document.querySelector('.lcu-shop-christmas .settings-param__name');
         if (christmas && window.Lampa && Lampa.Lang) {
@@ -240,13 +294,32 @@
                 Lampa.Lang.translate('lcu_shop_gradient_owned') :
                 Lampa.Lang.translate('lcu_shop_buy_gradient');
         }
+        updateShopItemLabel('ocean_theme', 'lcu_shop_buy_ocean');
+        updateShopItemLabel('sunset_theme', 'lcu_shop_buy_sunset');
+        updateShopItemLabel('ice_cream_theme', 'lcu_shop_buy_ice_cream_theme');
+        updateShopItemLabel('color_pack', 'lcu_shop_buy_color_pack');
+    }
+
+    function updateShopItemLabel(kind, buyKey) {
+        if (!document.querySelector || !window.Lampa || !Lampa.Lang) return;
+        var name = document.querySelector('.lcu-shop-item-' + kind + ' .settings-param__name');
+        if (!name) return;
+        var owned = shopValue(kind + '_owned', false);
+        var toggleable = kind !== 'color_pack';
+        var key = !owned ? buyKey : toggleable ?
+            (shopValue(kind + '_enabled', true) ? 'lcu_shop_theme_on' : 'lcu_shop_theme_off') :
+            kind === 'color_pack' ? 'lcu_shop_color_pack_owned' : 'lcu_shop_already_owned';
+        name.textContent = Lampa.Lang.translate(key);
     }
 
     function updateGradientColorVisibility() {
         if (!document.querySelector) return;
         var thirdColor = document.querySelector('[data-name="lcu_gradient_color_3"]');
         if (thirdColor) thirdColor.style.display =
-            setting('gradient_count', '2') === '3' ? '' : 'none';
+            Number(setting('gradient_count', '2')) >= 3 ? '' : 'none';
+        var fourthColor = document.querySelector('[data-name="lcu_gradient_color_4"]');
+        if (fourthColor) fourthColor.style.display =
+            Number(setting('gradient_count', '2')) === 4 ? '' : 'none';
     }
 
     function showShopMessage(message) {
@@ -266,41 +339,59 @@
         }, 3200);
     }
 
-    function buyShopItem(kind, price) {
+    function buyShopItem(kind, price, currency) {
+        currency = currency || 'candies';
         var ownedKey = kind + '_owned';
+        var toggleable = kind === 'christmas' || kind === 'ocean_theme' ||
+            kind === 'sunset_theme' || kind === 'ice_cream_theme';
         if (shopValue(ownedKey, false)) {
-            if (kind === 'christmas') {
-                var enabled = !shopValue('christmas_enabled', true);
-                setShopValue('christmas_enabled', enabled);
+            if (toggleable) {
+                var enabled = !shopValue(kind + '_enabled', true);
+                if (enabled) {
+                    ['christmas', 'ocean_theme', 'sunset_theme', 'ice_cream_theme'].forEach(function (theme) {
+                        if (theme !== kind) setShopValue(theme + '_enabled', false);
+                    });
+                }
+                setShopValue(kind + '_enabled', enabled);
                 render();
                 updateShopDisplay();
-                showShopMessage(Lampa.Lang.translate(enabled ?
-                    'lcu_shop_christmas_enabled' : 'lcu_shop_christmas_disabled'));
+                showShopMessage(Lampa.Lang.translate(enabled ? 'lcu_shop_theme_on' : 'lcu_shop_theme_off'));
             } else {
                 showShopMessage(Lampa.Lang.translate('lcu_shop_already_owned'));
             }
             return;
         }
 
-        var balance = candyBalance();
+        if (kind === 'color_pack' && !shopValue('gradient_owned', false)) {
+            showShopMessage(Lampa.Lang.translate('lcu_shop_color_pack_requires_gradient'));
+            return;
+        }
+
+        var balance = currency === 'ice_cream' ? iceCreamBalance() : candyBalance();
         if (balance < price) {
-            showShopMessage(Lampa.Lang.translate('lcu_shop_need_candies')
+            showShopMessage(Lampa.Lang.translate(currency === 'ice_cream' ?
+                'lcu_shop_need_ice_cream' : 'lcu_shop_need_candies')
                 .replace('{count}', price - balance));
             return;
         }
 
-        setCandyBalance(balance - price);
+        if (currency === 'ice_cream') setIceCreamBalance(balance - price);
+        else setCandyBalance(balance - price);
         setShopValue(ownedKey, true);
-        if (kind === 'christmas') setShopValue('christmas_enabled', true);
+        if (toggleable) {
+            ['christmas', 'ocean_theme', 'sunset_theme', 'ice_cream_theme'].forEach(function (theme) {
+                setShopValue(theme + '_enabled', theme === kind);
+            });
+        }
         updateShopDisplay();
 
-        if (kind === 'gradient') {
+        if (kind === 'gradient' || kind === 'color_pack') {
             window.location.reload();
             return;
         }
 
         render();
-        showShopMessage(Lampa.Lang.translate('lcu_shop_christmas_bought'));
+        showShopMessage(Lampa.Lang.translate(toggleable ? 'lcu_shop_theme_bought' : 'lcu_shop_christmas_bought'));
     }
 
     function claimGift() {
@@ -314,11 +405,47 @@
         return true;
     }
 
+    function claimContentGift() {
+        var gift = document.getElementById('lcu-content-candy-gift');
+        if (!gift) return false;
+        setCandyBalance(candyBalance() + 10);
+        if (gift.parentNode) gift.parentNode.removeChild(gift);
+        showShopMessage(Lampa.Lang.translate('lcu_shop_gift_claimed'));
+        return true;
+    }
+
     function giftCanShow() {
         return document.body &&
             !document.body.classList.contains('settings--open') &&
             !document.body.classList.contains('selectbox--open') &&
             !document.body.classList.contains('modal--open');
+    }
+
+    function spawnIceCreamGift(event) {
+        if (event.type !== 'start' || window.lcu_ice_cream_gift_rolled) {
+            if (event.type === 'end' || event.type === 'destroy') {
+                window.lcu_ice_cream_gift_rolled = false;
+            }
+            return;
+        }
+        window.lcu_ice_cream_gift_rolled = true;
+        if (Math.random() >= 0.1 || !document.body ||
+            document.getElementById('lcu-ice-cream-gift')) return;
+
+        var gift = document.createElement('button');
+        gift.id = 'lcu-ice-cream-gift';
+        gift.type = 'button';
+        gift.className = 'lcu-gift-popup lcu-ice-cream-gift selector';
+        gift.setAttribute('aria-label', Lampa.Lang.translate('lcu_shop_ice_cream_button'));
+        gift.textContent = Lampa.Lang.translate('lcu_shop_ice_cream_button');
+        gift.addEventListener('click', claimIceCreamGift);
+        gift.addEventListener('keydown', function (keyEvent) {
+            if (keyEvent.key === 'Enter' || keyEvent.key === ' ') {
+                keyEvent.preventDefault();
+                claimIceCreamGift();
+            }
+        });
+        document.body.appendChild(gift);
     }
 
     function startGiftSystem() {
@@ -351,6 +478,12 @@
                     box-shadow: 0 0.35em 1.4em rgba(0, 0, 0, 0.45);
                     cursor: pointer;
                     user-select: none;
+                }
+                .lcu-ice-cream-gift {
+                    bottom: 6em;
+                    bottom: max(6em, calc(env(safe-area-inset-bottom, 0px) + 4.5em));
+                    background: linear-gradient(135deg, #fff1c7, #8bd7f4);
+                    color: #18304a;
                 }
                 .lcu-gift-popup:focus,
                 .lcu-gift-popup:hover {
@@ -414,7 +547,8 @@
                         radial-gradient(1px 1px at 40% 80%, #fff 50%, transparent 60%),
                         radial-gradient(1px 1px at 85% 20%, #fff 50%, transparent 60%);
                     background-size: 180px 180px, 240px 240px, 130px 130px, 210px 210px;
-                    animation: lcu-christmas-snow 12s linear infinite;
+                    animation: ${setting('low_performance', false) ?
+                        'none' : 'lcu-christmas-snow 12s linear infinite'};
                 }
                 @keyframes lcu-christmas-snow {
                     from { background-position: 0 0, 0 0, 0 0, 0 0; }
@@ -430,7 +564,8 @@
         function checkGift() {
             var due = parseInt(shopValue('next_gift_at', 0), 10) || 0;
             if (!due || Date.now() < due || !giftCanShow() ||
-                document.getElementById('lcu-candy-gift')) return;
+                document.getElementById('lcu-candy-gift') ||
+                document.getElementById('lcu-content-candy-gift')) return;
             var gift = document.createElement('button');
             gift.id = 'lcu-candy-gift';
             gift.type = 'button';
@@ -447,8 +582,42 @@
             document.body.appendChild(gift);
         }
 
+        function spawnContentGift(event) {
+            if (event.type !== 'complite' || !event.data || !event.data.movie ||
+                !event.body || !giftCanShow() ||
+                document.getElementById('lcu-candy-gift') ||
+                document.getElementById('lcu-content-candy-gift')) return;
+
+            var mediaType = event.data.movie.media_type || event.data.movie.type;
+            if (mediaType && ['movie', 'tv', 'serial'].indexOf(mediaType) === -1) return;
+            if (Math.random() >= 0.4) return;
+
+            var gift = document.createElement('button');
+            gift.id = 'lcu-content-candy-gift';
+            gift.type = 'button';
+            gift.className = 'lcu-gift-popup selector';
+            gift.setAttribute('aria-label', Lampa.Lang.translate('lcu_shop_gift_button'));
+            gift.textContent = Lampa.Lang.translate('lcu_shop_gift_button');
+            gift.addEventListener('click', claimContentGift);
+            gift.addEventListener('keydown', function (keyEvent) {
+                if (keyEvent.key === 'Enter' || keyEvent.key === ' ') {
+                    keyEvent.preventDefault();
+                    claimContentGift();
+                }
+            });
+            document.body.appendChild(gift);
+        }
+
         checkGift();
         window.lcu_shop_gift_timer = setInterval(checkGift, 1000);
+        if (!window.lcu_content_gift_listener && Lampa.Listener && Lampa.Listener.follow) {
+            window.lcu_content_gift_listener = true;
+            Lampa.Listener.follow('full', spawnContentGift);
+        }
+        if (!window.lcu_ice_cream_gift_listener && Lampa.Listener && Lampa.Listener.follow) {
+            window.lcu_ice_cream_gift_listener = true;
+            Lampa.Listener.follow('player', spawnIceCreamGift);
+        }
     }
 
     function colorOptions() {
@@ -627,7 +796,8 @@
 
     function applyPosterQuality() {
         if (window.Lampa && Lampa.Storage && Lampa.Storage.set) {
-            var quality = posterSizes[setting('poster_quality', 'high')] || posterSizes.high;
+            var quality = setting('low_performance', false) ? posterSizes.standard :
+                (posterSizes[setting('poster_quality', 'high')] || posterSizes.high);
             if (!Lampa.Storage.field || Lampa.Storage.field('poster_size') !== quality) {
                 Lampa.Storage.set('poster_size', quality);
             }
@@ -636,7 +806,7 @@
 
     function applyCardQuality() {
         if (window.Lampa && Lampa.Storage && Lampa.Storage.set) {
-            var enabled = !!setting('show_source_quality', true);
+            var enabled = !setting('low_performance', false) && !!setting('show_source_quality', true);
             if (!Lampa.Storage.field || Lampa.Storage.field('card_quality') !== enabled) {
                 Lampa.Storage.set('card_quality', enabled);
             }
@@ -708,6 +878,76 @@
         var shape = shapes[shapeKey] || shapes.soft;
         var menuLook = setting('menu_look', 'pill');
         var rainbowStyles = '';
+        var lowPerformanceStyles = setting('low_performance', false) ? `
+            .menu,
+            .head,
+            .settings__content,
+            .selectbox__content,
+            .modal__content,
+            .card__view,
+            .settings-param,
+            .menu__item,
+            .lcu-gift-popup,
+            .lcu-shop-toast {
+                box-shadow: none !important;
+                filter: none !important;
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                transition: none !important;
+            }
+            .card.focus .card__view::after,
+            .card.hover .card__view::after,
+            body.lcu-christmas-theme::after {
+                animation: none !important;
+            }
+        ` : '';
+        var shopThemeStyles = `
+            body.lcu-ocean-theme .background { background-color: #071b2a !important; }
+            body.lcu-ocean-theme .menu,
+            body.lcu-ocean-theme .head,
+            body.lcu-ocean-theme .settings__content,
+            body.lcu-ocean-theme .selectbox__content,
+            body.lcu-ocean-theme .modal__content {
+                border-color: #31c8df !important;
+            }
+            body.lcu-ocean-theme .menu__item.focus,
+            body.lcu-ocean-theme .settings-param.focus,
+            body.lcu-ocean-theme .selectbox-item.focus {
+                background: linear-gradient(110deg, #087ca0, #19b9ba) !important;
+                color: #f0ffff !important;
+            }
+            body.lcu-ocean-theme .card.focus .card__view::after { border-color: #31c8df !important; }
+            body.lcu-sunset-theme .background { background-color: #24101d !important; }
+            body.lcu-sunset-theme .menu,
+            body.lcu-sunset-theme .head,
+            body.lcu-sunset-theme .settings__content,
+            body.lcu-sunset-theme .selectbox__content,
+            body.lcu-sunset-theme .modal__content {
+                border-color: #ff9e62 !important;
+            }
+            body.lcu-sunset-theme .menu__item.focus,
+            body.lcu-sunset-theme .settings-param.focus,
+            body.lcu-sunset-theme .selectbox-item.focus {
+                background: linear-gradient(110deg, #bd3f67, #ef8749) !important;
+                color: #fff8ee !important;
+            }
+            body.lcu-sunset-theme .card.focus .card__view::after { border-color: #ff9e62 !important; }
+            body.lcu-ice-cream-theme .background { background-color: #192334 !important; }
+            body.lcu-ice-cream-theme .menu,
+            body.lcu-ice-cream-theme .head,
+            body.lcu-ice-cream-theme .settings__content,
+            body.lcu-ice-cream-theme .selectbox__content,
+            body.lcu-ice-cream-theme .modal__content {
+                border-color: #f3b7db !important;
+            }
+            body.lcu-ice-cream-theme .menu__item.focus,
+            body.lcu-ice-cream-theme .settings-param.focus,
+            body.lcu-ice-cream-theme .selectbox-item.focus {
+                background: linear-gradient(110deg, #ea9ac8, #8bd7f4) !important;
+                color: #192334 !important;
+            }
+            body.lcu-ice-cream-theme .card.focus .card__view::after { border-color: #f3b7db !important; }
+        `;
         var rainbowShimmerSelectors = [];
 
         if (setting('accent', 'mint') === 'rainbow' ||
@@ -980,7 +1220,8 @@
                 border-bottom: 1px solid transparent;
             }
         `) + headerActionsStyle;
-        var posterBackdropStyles = setting('poster_backdrop', false) ? '' : `
+        var posterBackdropStyles = setting('poster_backdrop', false) &&
+            !setting('low_performance', false) ? '' : `
             .background__one,
             .background__two,
             .background__fade {
@@ -1394,6 +1635,8 @@
             ${menuStyles}
             ${headerStyles}
             ${playerStyles}
+            ${lowPerformanceStyles}
+            ${shopThemeStyles}
             ${rainbowStyles}
         `;
     }
@@ -1404,6 +1647,13 @@
         if (document.body) {
             document.body.classList.toggle('lcu-christmas-theme',
                 shopValue('christmas_owned', false) && shopValue('christmas_enabled', false));
+            document.body.classList.toggle('lcu-ocean-theme',
+                shopValue('ocean_theme_owned', false) && shopValue('ocean_theme_enabled', false));
+            document.body.classList.toggle('lcu-sunset-theme',
+                shopValue('sunset_theme_owned', false) && shopValue('sunset_theme_enabled', false));
+            document.body.classList.toggle('lcu-ice-cream-theme',
+                shopValue('ice_cream_theme_owned', false) && shopValue('ice_cream_theme_enabled', false));
+            document.body.classList.toggle('lcu-low-performance', !!setting('low_performance', false));
         }
         if (!style) {
             style = document.createElement('style');
@@ -1424,7 +1674,10 @@
             lcu_settings: { en: 'Cinema UI', ru: 'Cinema UI' },
             lcu_shop: { en: 'Candy Shop', ru: 'Магазин конфет' },
             lcu_shop_balance: { en: 'Candy balance', ru: 'Баланс конфет' },
-            lcu_shop_intro: { en: 'Collect gifts while using Lampa, then spend candies on themes and color tools.', ru: 'Собирайте подарки в Lampa и тратьте конфеты на темы и настройки цветов.' },
+            lcu_shop_ice_cream_balance: { en: 'Ice creams', ru: 'Мороженое' },
+            lcu_shop_ice_cream_button: { en: '🍦 Collect ice cream', ru: '🍦 Забрать мороженое' },
+            lcu_shop_ice_cream_claimed: { en: '🍦 Ice cream collected!', ru: '🍦 Мороженое собрано!' },
+            lcu_shop_intro: { en: 'Collect candies and ice creams while using Lampa, then spend them on UI themes and color tools.', ru: 'Собирайте конфеты и мороженое в Lampa, затем тратьте их на темы интерфейса и настройки цветов.' },
             lcu_shop_gift_button: { en: '🎁 Claim 10 candies', ru: '🎁 Забрать 10 конфет' },
             lcu_shop_claim_gift: { en: 'Collect available gift', ru: 'Забрать доступный подарок' },
             lcu_shop_gift_wait: { en: 'Next gift in about {minutes} min.', ru: 'Следующий подарок примерно через {minutes} мин.' },
@@ -1439,6 +1692,27 @@
             lcu_shop_gradient_owned: { en: 'Gradient tools unlocked', ru: 'Настройки градиента открыты' },
             lcu_shop_already_owned: { en: 'Already unlocked.', ru: 'Уже открыто.' },
             lcu_shop_need_candies: { en: 'You need {count} more candies.', ru: 'Не хватает конфет: {count}.' },
+            lcu_shop_buy_ocean: { en: 'Unlock Ocean UI theme — 75 candies', ru: 'Открыть тему «Океан» — 75 конфет' },
+            lcu_shop_buy_sunset: { en: 'Unlock Sunset UI theme — 75 candies', ru: 'Открыть тему «Закат» — 75 конфет' },
+            lcu_shop_buy_ice_cream_theme: { en: 'Unlock Ice Cream UI theme — 3 ice creams', ru: 'Открыть тему «Мороженое» — 3 мороженых' },
+            lcu_shop_buy_color_pack: { en: 'Unlock 4-color gradients — 150 candies', ru: 'Открыть 4-цветные градиенты — 150 конфет' },
+            lcu_shop_color_pack_owned: { en: '4-color gradients unlocked', ru: '4-цветные градиенты открыты' },
+            lcu_shop_color_pack_requires_gradient: { en: 'Unlock gradient tools first.', ru: 'Сначала откройте настройки градиента.' },
+            lcu_shop_need_ice_cream: { en: 'You need {count} more ice creams.', ru: 'Не хватает мороженого: {count}.' },
+            lcu_shop_theme_on: { en: 'Theme enabled.', ru: 'Тема включена.' },
+            lcu_shop_theme_off: { en: 'Theme disabled.', ru: 'Тема выключена.' },
+            lcu_shop_theme_bought: { en: 'Theme unlocked and enabled!', ru: 'Тема открыта и включена!' },
+            lcu_shop_ocean: { en: 'Ocean UI', ru: 'Тема «Океан»' },
+            lcu_shop_sunset: { en: 'Sunset UI', ru: 'Тема «Закат»' },
+            lcu_shop_ice_cream_theme: { en: 'Ice Cream UI', ru: 'Тема «Мороженое»' },
+            lcu_gradient_four: { en: '4 colors', ru: '4 цвета' },
+            lcu_shop_admin_title: { en: 'Admin panel', ru: 'Панель администратора' },
+            lcu_shop_admin_candy_amount: { en: 'Candies to add', ru: 'Сколько добавить конфет' },
+            lcu_shop_admin_ice_cream_amount: { en: 'Ice creams to add', ru: 'Сколько добавить мороженого' },
+            lcu_shop_admin_grant_candies: { en: 'Grant candies', ru: 'Добавить конфеты' },
+            lcu_shop_admin_grant_ice_cream: { en: 'Grant ice creams', ru: 'Добавить мороженое' },
+            lcu_shop_admin_invalid: { en: 'Enter a whole number from 1 to 2147483647.', ru: 'Введите целое число от 1 до 2147483647.' },
+            lcu_shop_admin_granted: { en: 'Added {count} {currency}.', ru: 'Добавлено: {count} ({currency}).' },
             lcu_gradient_animated: { en: 'Animate custom gradient', ru: 'Анимировать градиент' },
             lcu_gradient_animated_hint: { en: 'Turn the moving shimmer on or off for your custom gradient.', ru: 'Включить или выключить движение градиента.' },
             lcu_gradient_count: { en: 'Gradient colors', ru: 'Количество цветов градиента' },
@@ -1448,6 +1722,7 @@
             lcu_gradient_color_1: { en: 'Gradient color 1', ru: 'Цвет градиента 1' },
             lcu_gradient_color_2: { en: 'Gradient color 2', ru: 'Цвет градиента 2' },
             lcu_gradient_color_3: { en: 'Gradient color 3', ru: 'Цвет градиента 3' },
+            lcu_gradient_color_4: { en: 'Gradient color 4', ru: 'Цвет градиента 4' },
             lcu_language: { en: 'Plugin language', ru: 'Язык плагина' },
             lcu_language_hint: { en: 'Choose the language for these settings. Lampa restarts to apply it.', ru: 'Выберите язык настроек плагина. Для применения Lampa перезапустится.' },
             lcu_lang_auto: { en: 'Use Lampa language', ru: 'Как в Lampa' },
@@ -1504,6 +1779,8 @@
             lcu_corner_color: { en: 'Poster focus-corner color', ru: 'Цвет углов выделения постера' },
             lcu_corner_width: { en: 'Poster focus-corner thickness', ru: 'Толщина углов выделения' },
             lcu_poster_quality: { en: 'Poster image quality', ru: 'Качество постеров' },
+            lcu_low_performance: { en: 'Low-performance mode', ru: 'Режим для слабых устройств' },
+            lcu_low_performance_hint: { en: 'Reduces poster resolution and visual effects from this plugin for slower TVs and PCs.', ru: 'Снижает разрешение постеров и визуальные эффекты этого плагина для слабых ТВ и ПК.' },
             lcu_show_source_quality: { en: 'Show plugin quality on movie posters', ru: 'Показывать качество источника на постерах' },
             lcu_poster_backdrop: { en: 'Poster-colored home background', ru: 'Фон из цветов постеров' },
             lcu_focus: { en: 'Accent focus highlight', ru: 'Цветовая подсветка фокуса' },
@@ -1675,7 +1952,10 @@
                 lcu_settings: 'Cinema UI',
                 lcu_shop: 'Крамниця цукерок',
                 lcu_shop_balance: 'Баланс цукерок',
-                lcu_shop_intro: 'Збирайте подарунки під час користування Lampa та витрачайте цукерки на теми й налаштування кольорів.',
+                lcu_shop_ice_cream_balance: 'Морозиво',
+                lcu_shop_ice_cream_button: '🍦 Забрати морозиво',
+                lcu_shop_ice_cream_claimed: '🍦 Морозиво зібрано!',
+                lcu_shop_intro: 'Збирайте цукерки та морозиво під час користування Lampa й витрачайте їх на теми інтерфейсу та налаштування кольорів.',
                 lcu_shop_gift_button: '🎁 Забрати 10 цукерок',
                 lcu_shop_claim_gift: 'Забрати доступний подарунок',
                 lcu_shop_gift_wait: 'Наступний подарунок приблизно через {minutes} хв.',
@@ -1690,6 +1970,27 @@
                 lcu_shop_gradient_owned: 'Налаштування градієнта відкриті',
                 lcu_shop_already_owned: 'Вже відкрито.',
                 lcu_shop_need_candies: 'Не вистачає цукерок: {count}.',
+                lcu_shop_buy_ocean: 'Відкрити тему «Океан» — 75 цукерок',
+                lcu_shop_buy_sunset: 'Відкрити тему «Захід сонця» — 75 цукерок',
+                lcu_shop_buy_ice_cream_theme: 'Відкрити тему «Морозиво» — 3 порції',
+                lcu_shop_buy_color_pack: 'Відкрити 4-кольорові градієнти — 150 цукерок',
+                lcu_shop_color_pack_owned: '4-кольорові градієнти відкриті',
+                lcu_shop_color_pack_requires_gradient: 'Спочатку відкрийте налаштування градієнта.',
+                lcu_shop_need_ice_cream: 'Не вистачає морозива: {count}.',
+                lcu_shop_theme_on: 'Тему увімкнено.',
+                lcu_shop_theme_off: 'Тему вимкнено.',
+                lcu_shop_theme_bought: 'Тему відкрито й увімкнено!',
+                lcu_shop_ocean: 'Тема «Океан»',
+                lcu_shop_sunset: 'Тема «Захід сонця»',
+                lcu_shop_ice_cream_theme: 'Тема «Морозиво»',
+                lcu_gradient_four: '4 кольори',
+                lcu_shop_admin_title: 'Панель адміністратора',
+                lcu_shop_admin_candy_amount: 'Скільки додати цукерок',
+                lcu_shop_admin_ice_cream_amount: 'Скільки додати морозива',
+                lcu_shop_admin_grant_candies: 'Додати цукерки',
+                lcu_shop_admin_grant_ice_cream: 'Додати морозиво',
+                lcu_shop_admin_invalid: 'Введіть ціле число від 1 до 2147483647.',
+                lcu_shop_admin_granted: 'Додано: {count} ({currency}).',
                 lcu_gradient_animated: 'Анімувати власний градієнт',
                 lcu_gradient_animated_hint: 'Увімкнути або вимкнути рух градієнта.',
                 lcu_gradient_count: 'Кількість кольорів градієнта',
@@ -1699,6 +2000,7 @@
                 lcu_gradient_color_1: 'Колір градієнта 1',
                 lcu_gradient_color_2: 'Колір градієнта 2',
                 lcu_gradient_color_3: 'Колір градієнта 3',
+                lcu_gradient_color_4: 'Колір градієнта 4',
                 lcu_language: 'Мова плагіна',
                 lcu_language_hint: 'Оберіть мову налаштувань плагіна. Для застосування Lampa перезапуститься.',
                 lcu_lang_auto: 'Як у Lampa',
@@ -1740,6 +2042,8 @@
                 lcu_header_actions: 'Кнопки верхньої панелі',
                 lcu_corner_width: 'Товщина кутів виділення постера',
                 lcu_poster_quality: 'Якість зображень постерів',
+                lcu_low_performance: 'Режим для слабких пристроїв',
+                lcu_low_performance_hint: 'Знижує роздільну здатність постерів і візуальні ефекти цього плагіна для слабких ТВ та ПК.',
                 lcu_show_source_quality: 'Показувати якість джерела на постерах',
                 lcu_poster_backdrop: 'Тло головної сторінки з кольорів постера',
                 lcu_focus: 'Підсвічування акцентом',
@@ -1947,7 +2251,8 @@
         addShopParam('balance', 'static', 'lcu_shop_balance', 'lcu_shop_intro', null, function (item) {
             item.addClass('lcu-shop-balance');
             item.find('.settings-param__name').text(
-                Lampa.Lang.translate('lcu_shop_balance') + ': ' + candyBalance()
+                Lampa.Lang.translate('lcu_shop_balance') + ': ' + candyBalance() +
+                    ' · ' + Lampa.Lang.translate('lcu_shop_ice_cream_balance') + ': ' + iceCreamBalance()
             );
         });
         addShopParam('claim', 'button', 'lcu_shop_claim_gift', null, function () {
@@ -1974,7 +2279,59 @@
                 shopValue('gradient_owned', false) ? 'lcu_shop_gradient_owned' : 'lcu_shop_buy_gradient'
             ));
         });
-
+        function addPurchasedShopItem(kind, titleKey, price, currency) {
+            addShopParam(kind, 'button', titleKey, null, function () {
+                buyShopItem(kind, price, currency);
+            }, function (item) {
+                item.addClass('lcu-shop-item-' + kind);
+                updateShopItemLabel(kind, titleKey);
+            });
+        }
+        addPurchasedShopItem('ocean_theme', 'lcu_shop_buy_ocean', 75);
+        addPurchasedShopItem('sunset_theme', 'lcu_shop_buy_sunset', 75);
+        addPurchasedShopItem('ice_cream_theme', 'lcu_shop_buy_ice_cream_theme', 3, 'ice_cream');
+        addPurchasedShopItem('color_pack', 'lcu_shop_buy_color_pack', 150);
+        if (isShopAdmin()) {
+            Lampa.SettingsApi.addParam({
+                component: shopComponent,
+                param: { name: 'lcu_shop_admin_title', type: 'title', default: false },
+                field: { name: Lampa.Lang.translate('lcu_shop_admin_title') }
+            });
+            Lampa.SettingsApi.addParam({
+                component: shopComponent,
+                param: {
+                    name: 'lcu_shop_admin_candy_amount',
+                    type: 'input',
+                    values: '',
+                    default: '100',
+                    placeholder: '100'
+                },
+                field: { name: Lampa.Lang.translate('lcu_shop_admin_candy_amount') }
+            });
+            Lampa.SettingsApi.addParam({
+                component: shopComponent,
+                param: { name: 'lcu_shop_admin_grant_candies', type: 'button', default: false },
+                field: { name: Lampa.Lang.translate('lcu_shop_admin_grant_candies') },
+                onChange: function () { grantAdminCurrency('candies'); }
+            });
+            Lampa.SettingsApi.addParam({
+                component: shopComponent,
+                param: {
+                    name: 'lcu_shop_admin_ice_cream_amount',
+                    type: 'input',
+                    values: '',
+                    default: '1',
+                    placeholder: '1'
+                },
+                field: { name: Lampa.Lang.translate('lcu_shop_admin_ice_cream_amount') }
+            });
+            Lampa.SettingsApi.addParam({
+                component: shopComponent,
+                param: { name: 'lcu_shop_admin_grant_ice_cream', type: 'button', default: false },
+                field: { name: Lampa.Lang.translate('lcu_shop_admin_grant_ice_cream') },
+                onChange: function () { grantAdminCurrency('ice_cream'); }
+            });
+        }
         Lampa.SettingsApi.addComponent({
             component: component,
             name: Lampa.Lang.translate('lcu_settings'),
@@ -2113,6 +2470,7 @@
             high: Lampa.Lang.translate('lcu_high_quality'),
             standard: Lampa.Lang.translate('lcu_standard_quality')
         });
+        addParam('low_performance', 'trigger', false, 'low_performance');
         addParam('show_source_quality', 'trigger', true, 'show_source_quality');
         addParam('poster_backdrop', 'trigger', false, 'poster_backdrop');
         addParam('size', 'select', 'normal', 'size', {
@@ -2166,17 +2524,27 @@
             colorOptionsWith('accent', 'lcu_selected_color'));
         addParam('player', 'trigger', true, 'player');
         if (shopValue('gradient_owned', false)) {
-            addParam('gradient_animated', 'trigger', true, 'gradient_animated');
-            addParam('gradient_count', 'select', '2', 'gradient_count', {
+            var gradientCounts = {
                 '2': Lampa.Lang.translate('lcu_gradient_two'),
                 '3': Lampa.Lang.translate('lcu_gradient_three')
-            });
+            };
+            if (shopValue('color_pack_owned', false)) {
+                gradientCounts['4'] = Lampa.Lang.translate('lcu_gradient_four');
+            }
+            addParam('gradient_animated', 'trigger', true, 'gradient_animated');
+            addParam('gradient_count', 'select', '2', 'gradient_count', gradientCounts);
             addParam('gradient_color_1', 'select', 'mint', 'gradient_color_1', solidColorOptions());
             addParam('gradient_color_2', 'select', 'cyan', 'gradient_color_2', solidColorOptions());
             addParam('gradient_color_3', 'select', 'violet', 'gradient_color_3',
                 solidColorOptions(), function (item) {
-                    item.toggle(setting('gradient_count', '2') === '3');
+                    item.toggle(Number(setting('gradient_count', '2')) >= 3);
                 });
+            if (shopValue('color_pack_owned', false)) {
+                addParam('gradient_color_4', 'select', 'rose', 'gradient_color_4',
+                    solidColorOptions(), function (item) {
+                        item.toggle(Number(setting('gradient_count', '2')) === 4);
+                    });
+            }
         }
         startGiftSystem();
         render();
